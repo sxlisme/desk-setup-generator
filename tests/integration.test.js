@@ -30,7 +30,7 @@ test('single-admin data management lifecycle', { timeout: 60000 }, async t => {
   }
   async function json(url,options={}) {const r=await request(url,options);assert(r.ok,`${url}: ${r.status} ${await r.clone().text()}`);return r.status===204?null:r.json()}
   async function login() {const r=await request('/api/auth/login',{method:'POST',auth:false,body:{username:'admin',password}});assert.equal(r.status,200);const set=r.headers.get('set-cookie');assert.match(set,/HttpOnly/i);assert.match(set,/SameSite=Strict/i);assert(!/; Secure/i.test(set));cookie=set.split(';')[0];csrf=(await r.json()).csrfToken}
-  async function upload(content=png,name='test.png') {const form=new FormData();form.append('image',new Blob([content]),name);return json('/api/upload',{method:'POST',body:form})}
+  async function upload(content=png,name='test.png',purpose='device') {const form=new FormData();form.append('image',new Blob([content]),name);form.append('purpose',purpose);return json('/api/upload',{method:'POST',body:form})}
   async function backupForm(buffer,confirm=false) {const form=new FormData();form.append('backup',new Blob([buffer]),'test.deskbackup.gz');if(confirm)form.append('confirm','RESTORE');return form}
   t.after(async()=>{await stop();fs.rmSync(dir,{recursive:true,force:true})})
   await start()
@@ -49,6 +49,7 @@ test('single-admin data management lifecycle', { timeout: 60000 }, async t => {
     assert.equal((await request('/api/upload',{method:'POST',body:form})).status,400)
     uploaded=await upload()
     assert.match(uploaded.url,/^\/uploads\/[\w.-]+\.webp$/)
+    assert.equal(uploaded.purpose,'device')
     assert(uploaded.size > 0);assert(uploaded.originalSize > 0)
     const imageResponse=await request(uploaded.url)
     assert.equal(imageResponse.status,200)

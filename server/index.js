@@ -118,10 +118,12 @@ const parseUpload = (middleware,req,res) => new Promise((resolve,reject) => midd
 app.post('/api/upload', exclusive(async(req,res) => {
   await parseUpload(imageUpload,req,res)
   if (!req.file) throw fail('请选择图片文件')
-  const content = await convertToWebp(req.file.buffer)
-  const name = uploadedWebpName()
+  const purpose = req.body.purpose || 'device'
+  if (!['hero','device'].includes(purpose)) throw fail('图片用途无效')
+  const content = await convertToWebp(req.file.buffer,purpose)
+  const name = uploadedWebpName(purpose)
   fs.writeFileSync(path.join(uploadDir,name),content,{mode:0o600})
-  res.status(201).json({url:`/uploads/${name}`,size:content.length,originalSize:req.file.buffer.length})
+  res.status(201).json({url:`/uploads/${name}`,purpose,size:content.length,originalSize:req.file.buffer.length})
 }))
 app.post('/api/devices', exclusive(async(req,res) => {
   validateDevice(req.body,db.data.types,false)

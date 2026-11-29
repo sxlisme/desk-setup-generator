@@ -7,7 +7,7 @@ import sharp from 'sharp'
 import { migrateImagesToWebp } from '../server/image-tools.js'
 import { safeFile } from '../server/data-tools.js'
 
-test('legacy images migrate atomically to bounded WebP files and update every reference', async t => {
+test('legacy images keep full-size heroes, bound device width and update every reference atomically', async t => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-webp-'))
   const uploadDir = path.join(dataDir, 'uploads')
   fs.mkdirSync(uploadDir)
@@ -35,25 +35,32 @@ test('legacy images migrate atomically to bounded WebP files and update every re
   assert.equal(result.files, 1)
   assert(result.afterBytes < result.beforeBytes)
   const files = fs.readdirSync(uploadDir)
-  assert.equal(files.length, 1)
-  assert.match(files[0], /\.webp$/)
-  const metadata = await sharp(path.join(uploadDir, files[0])).metadata()
-  assert.equal(metadata.format, 'webp')
-  assert.equal(metadata.width, 3200)
-  assert.equal(metadata.height, 1600)
-  const migratedUrl = `/uploads/${files[0]}`
-  assert.equal(db.data.devices[0].image, migratedUrl)
-  assert.equal(db.data.templates[0].config.heroImage, migratedUrl)
-  assert.equal(db.data.templates[0].config.devices[0].image, migratedUrl)
-  assert.equal(db.data.draft.config.heroImage, migratedUrl)
-  assert.equal(db.data.draft.config.devices[0].image, migratedUrl)
+  assert.equal(files.length, 2)
+  const heroFile = files.find(name => name.includes('-hero-'))
+  const deviceFile = files.find(name => name.includes('-device-'))
+  assert(heroFile);assert(deviceFile)
+  const heroMetadata = await sharp(path.join(uploadDir, heroFile)).metadata()
+  const deviceMetadata = await sharp(path.join(uploadDir, deviceFile)).metadata()
+  assert.equal(heroMetadata.format, 'webp')
+  assert.equal(heroMetadata.width, 4200)
+  assert.equal(heroMetadata.height, 2100)
+  assert.equal(deviceMetadata.format, 'webp')
+  assert.equal(deviceMetadata.width, 300)
+  assert.equal(deviceMetadata.height, 150)
+  const heroUrl = `/uploads/${heroFile}`
+  const deviceUrl = `/uploads/${deviceFile}`
+  assert.equal(db.data.devices[0].image, deviceUrl)
+  assert.equal(db.data.templates[0].config.heroImage, heroUrl)
+  assert.equal(db.data.templates[0].config.devices[0].image, deviceUrl)
+  assert.equal(db.data.draft.config.heroImage, heroUrl)
+  assert.equal(db.data.draft.config.devices[0].image, deviceUrl)
   assert.equal((await migrateImagesToWebp({ db, dataDir, uploadDir, safeFile })).migrated, false)
 
   const stableData = structuredClone(db.data)
-  const stableWebp = fs.readFileSync(path.join(uploadDir, files[0]))
+  const stableWebps = new Map(files.map(name => [name,fs.readFileSync(path.join(uploadDir,name))]))
   fs.writeFileSync(path.join(uploadDir, 'broken.jpg'), Buffer.from('not an image'))
   await assert.rejects(migrateImagesToWebp({ db, dataDir, uploadDir, safeFile }), /无法读取图片/)
   assert.deepEqual(db.data, stableData)
-  assert.deepEqual(fs.readFileSync(path.join(uploadDir, files[0])), stableWebp)
+  for (const [name,content] of stableWebps) assert.deepEqual(fs.readFileSync(path.join(uploadDir,name)),content)
   assert.equal(fs.readFileSync(path.join(uploadDir, 'broken.jpg')).toString(), 'not an image')
 })

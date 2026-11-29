@@ -212,11 +212,12 @@ async function addDeviceType(selectForDevice = false) {
   }
 }
 
-async function uploadImage(file) {
+async function uploadImage(file, target) {
   if (!file.type.startsWith('image/')) throw new Error('请选择图片文件')
   if (file.size > 12 * 1024 * 1024) throw new Error('图片不能超过 12 MB')
   const data = new FormData()
   data.append('image', file)
+  data.append('purpose', target)
   return (await api('/api/upload', { method: 'POST', body: data })).url
 }
 
@@ -225,7 +226,7 @@ async function updateImage(file, target) {
   const dialogVersion = deviceDialogVersion
   busy.value = true
   try {
-    const url = await uploadImage(file)
+    const url = await uploadImage(file, target)
     if (target === 'device') {
       // A closed or reopened dialog must not receive an earlier upload.
       if (!showDeviceModal.value || dialogVersion !== deviceDialogVersion) return
