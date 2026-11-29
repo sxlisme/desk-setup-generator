@@ -10,7 +10,7 @@ import { gzipSync, gunzipSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64')
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAD0lEQVQYlWP4TwAwjAwFAIS1/wGYKmMjAAAAAElFTkSuQmCC', 'base64')
 const password = 'integration-only-password-2026'
 const config = (devices=[]) => ({ title:'测试清单',heroImage:'/default-setup.png',devices })
 
@@ -18,7 +18,7 @@ test('single-admin data management lifecycle', { timeout: 60000 }, async t => {
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'desk-integration-'))
   const socket=net.createServer();socket.listen(0,'127.0.0.1');await once(socket,'listening');const port=socket.address().port;await new Promise(resolve=>socket.close(resolve))
   const base=`http://127.0.0.1:${port}`
-  let child,cookie='',csrf='',revision='',savedBackup,uploaded,device,template
+  let child,cookie='',csrf='',revision='',savedBackup,uploaded,uploadedContent,device,template
   async function start() {
     child=spawn(process.execPath,['server/index.js'],{cwd:root,env:{...process.env,DATA_DIR:dir,PORT:String(port),ADMIN_PASSWORD:password,ADMIN_USERNAME:'admin',COOKIE_SECURE:'false',PUBLIC_ORIGIN:''},stdio:['ignore','pipe','pipe']})
     let stderr='';child.stderr.on('data',d=>stderr+=d)
@@ -48,7 +48,13 @@ test('single-admin data management lifecycle', { timeout: 60000 }, async t => {
     const form=new FormData();form.append('image',new Blob(['<script>bad</script>'],{type:'image/png'}),'fake.png')
     assert.equal((await request('/api/upload',{method:'POST',body:form})).status,400)
     uploaded=await upload()
-    assert.equal((await request(uploaded.url)).status,200)
+    assert.match(uploaded.url,/^\/uploads\/[\w.-]+\.webp$/)
+    assert(uploaded.size > 0);assert(uploaded.originalSize > 0)
+    const imageResponse=await request(uploaded.url)
+    assert.equal(imageResponse.status,200)
+    assert.match(imageResponse.headers.get('content-type'),/^image\/webp/)
+    assert.match(imageResponse.headers.get('cache-control'),/private, max-age=31536000, immutable/)
+    uploadedContent=Buffer.from(await imageResponse.arrayBuffer())
     assert.equal((await request(uploaded.url,{auth:false})).status,401)
     device=await json('/api/devices',{method:'POST',body:{name:'显示器测试',type:'显示器',image:uploaded.url}})
     assert.equal((await request('/api/assets/'+uploaded.url.slice(9),{method:'DELETE'})).status,409)
@@ -116,7 +122,7 @@ test('single-admin data management lifecycle', { timeout: 60000 }, async t => {
     const restored=await json('/api/restore',{method:'POST',body:await backupForm(savedBackup,true)})
     assert(!restored.types.includes('恢复前新增'));assert.notEqual(restored.revision,revision)
     assert.equal((await request(extra.url)).status,404)
-    assert.deepEqual(Buffer.from(await (await request(uploaded.url)).arrayBuffer()),png)
+    assert.deepEqual(Buffer.from(await (await request(uploaded.url)).arrayBuffer()),uploadedContent)
     assert.equal((await request('/api/draft',{method:'PUT',body:{config:config(),templateId:null,revision}})).status,409)
     const list=await json('/api/backups');assert.equal(list.length,1)
     const recovery=Buffer.from(await (await request('/api/backups/'+list[0].name)).arrayBuffer())

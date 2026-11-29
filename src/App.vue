@@ -727,7 +727,7 @@ onMounted(async () => {
             <div class="section-heading"><span>主图</span><small>上半区域</small></div>
             <button class="hero-upload" title="点击选择图片，或聚焦此处后按 ⌘V / Ctrl+V 粘贴图片" @click="imageInput?.click()">
               <img :src="config.heroImage" alt="当前桌搭主图" />
-              <span><b>更换照片</b><small>支持粘贴图片 · 不超过 12MB</small></span>
+              <span><b>更换照片</b><small>支持粘贴 · 自动压缩为 WebP · 不超过 12MB</small></span>
             </button>
             <input ref="imageInput" hidden type="file" accept="image/*" @change="onImageUpload($event, 'hero')" />
             <label class="range-label"><span>照片水平位置</span><b>{{ config.imagePosition }}%</b></label>
@@ -914,7 +914,7 @@ onMounted(async () => {
           <label class="image-field" tabindex="0" aria-label="设备图片：点击上传或按 ⌘V / Ctrl+V 粘贴">
             <input hidden type="file" accept="image/*" @change="onImageUpload($event, 'device')" />
             <img v-if="newDevice.image" :src="newDevice.image" alt="设备图片" />
-            <span v-else>＋<b>上传设备图</b><small>建议 4:3 横图 · 800×600 PNG</small></span>
+            <span v-else>＋<b>上传设备图</b><small>建议 4:3 横图 · 自动压缩为 WebP</small></span>
           </label>
           <div class="modal-fields">
             <label class="field"><span>设备名称 *</span><input v-model="newDevice.name" placeholder="例如：罗技 MX Master 3S" autofocus /></label>

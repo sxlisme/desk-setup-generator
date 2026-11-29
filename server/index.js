@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { JSONFilePreset } from 'lowdb/node'
 import { installAuth } from './auth.js'
 import { fail, safeFile, typeName, validateDevice, validateConfig, references, typeUsage, replaceType, packBackup, unpackBackup, restoreBackup } from './data-tools.js'
+import { convertToWebp, uploadedWebpName, migrateImagesToWebp, normalizeImageBundleToWebp } from './image-tools.js'
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 if (fs.existsSync(path.join(rootDir, '.env'))) process.loadEnvFile(path.join(rootDir, '.env'))
@@ -49,6 +50,11 @@ db.data.types ??= [...new Set([...defaultTypes, ...db.data.devices.map(d => d.ty
 db.data.draft ??= null
 db.data.revision ??= randomBytes(12).toString('hex')
 await db.write()
+const imageMigration = await migrateImagesToWebp({ db, dataDir, uploadDir, safeFile })
+if (imageMigration.migrated) {
+  const saved = imageMigration.beforeBytes - imageMigration.afterBytes
+  console.log(`Converted ${imageMigration.files} images to WebP; saved ${Math.max(0, saved)} bytes`)
+}
 let queue = Promise.resolve()
 const exclusive = handler => (req,res,next) => {
   const task = queue.then(() => {
@@ -67,7 +73,7 @@ const namedTemplate = name => {
 const currentRevision = req => {
   if (req.body?.revision !== db.data.revision) throw fail('数据已恢复过，请刷新页面后继续操作',409)
 }
-app.use('/uploads', express.static(uploadDir, { dotfiles: 'deny', setHeaders: res => { res.setHeader('Cache-Control','no-store'); res.setHeader('Content-Security-Policy',"default-src 'none'; sandbox") } }))
+app.use('/uploads', express.static(uploadDir, { dotfiles: 'deny', setHeaders: res => { res.setHeader('Cache-Control','private, max-age=31536000, immutable'); res.setHeader('Content-Security-Policy',"default-src 'none'; sandbox") } }))
 app.use('/uploads', (_req,res) => res.status(404).json({message:'图片不存在'}))
 app.get('/api/bootstrap', exclusive((_req,res) => res.json(bootstrap())))
 app.put('/api/draft', exclusive(async(req,res) => {
@@ -109,20 +115,13 @@ app.post('/api/types/manage', exclusive(async(req,res) => {
 const imageUpload = multer({storage:multer.memoryStorage(),limits:{fileSize:12*1024*1024,files:1}}).single('image')
 const backupUpload = multer({storage:multer.memoryStorage(),limits:{fileSize:160*1024*1024,files:1}}).single('backup')
 const parseUpload = (middleware,req,res) => new Promise((resolve,reject) => middleware(req,res,error => error ? reject(error) : resolve()))
-const imageExtension = buffer => {
-  if (buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) return 'png'
-  if (buffer[0]===255 && buffer[1]===216 && buffer[2]===255) return 'jpg'
-  if (['GIF87a','GIF89a'].includes(buffer.subarray(0,6).toString())) return 'gif'
-  if (buffer.subarray(0,4).toString()==='RIFF' && buffer.subarray(8,12).toString()==='WEBP') return 'webp'
-  if (buffer.subarray(4,8).toString()==='ftyp' && ['avif','avis'].includes(buffer.subarray(8,12).toString())) return 'avif'
-  throw fail('支持 PNG、JPG、WebP、GIF、AVIF 图片，请转换后上传')
-}
 app.post('/api/upload', exclusive(async(req,res) => {
   await parseUpload(imageUpload,req,res)
   if (!req.file) throw fail('请选择图片文件')
-  const name = `${Date.now()}-${randomBytes(8).toString('hex')}.${imageExtension(req.file.buffer)}`
-  fs.writeFileSync(path.join(uploadDir,name),req.file.buffer)
-  res.status(201).json({url:`/uploads/${name}`})
+  const content = await convertToWebp(req.file.buffer)
+  const name = uploadedWebpName()
+  fs.writeFileSync(path.join(uploadDir,name),content,{mode:0o600})
+  res.status(201).json({url:`/uploads/${name}`,size:content.length,originalSize:req.file.buffer.length})
 }))
 app.post('/api/devices', exclusive(async(req,res) => {
   validateDevice(req.body,db.data.types,false)
@@ -185,13 +184,14 @@ app.get('/api/backup', exclusive((_req,res) => {
 app.post('/api/restore/preview', exclusive(async(req,res) => {
   await parseUpload(backupUpload,req,res)
   if(!req.file) throw fail('请选择备份文件')
-  const bundle=unpackBackup(req.file.buffer)
+  const bundle=await normalizeImageBundleToWebp(unpackBackup(req.file.buffer))
   res.json({devices:bundle.data.devices.length,templates:bundle.data.templates.length,types:bundle.data.types.length,assets:bundle.files.length})
 }))
 app.post('/api/restore', exclusive(async(req,res) => {
   await parseUpload(backupUpload,req,res)
   if(req.body.confirm!=='RESTORE' || !req.file) throw fail('请确认覆盖恢复')
-  const recovery=await restoreBackup(unpackBackup(req.file.buffer),db,dataDir,uploadDir)
+  const bundle=await normalizeImageBundleToWebp(unpackBackup(req.file.buffer))
+  const recovery=await restoreBackup(bundle,db,dataDir,uploadDir)
   res.json({...bootstrap(),recovery})
 }))
 app.get('/api/backups', exclusive((_req,res) => {

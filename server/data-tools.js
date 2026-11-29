@@ -103,7 +103,7 @@ export async function restoreBackup(bundle, db, dataDir, uploadDir) {
     for (const file of bundle.files) fs.writeFileSync(path.join(staging,file.name),file.content)
     fs.renameSync(uploadDir,oldUploads); moved = true
     fs.renameSync(staging,uploadDir)
-    db.data = { types: bundle.data.types, devices: bundle.data.devices, templates: bundle.data.templates, draft: bundle.data.draft || null, revision: randomBytes(12).toString('hex') }
+    db.data = { types: bundle.data.types, devices: bundle.data.devices, templates: bundle.data.templates, draft: bundle.data.draft || null, revision: randomBytes(12).toString('hex'), imageStorageVersion: bundle.data.imageStorageVersion || 0 }
     await db.write()
   } catch (error) {
     db.data = oldData
